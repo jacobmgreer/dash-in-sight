@@ -1,5 +1,5 @@
 CREATE OR REPLACE MACRO get_role_mapping() AS TABLE (
-    SELECT * FROM (VALUES 
+    SELECT * FROM (VALUES
         (0,  'music_department'),
         (1,  'actor'),
         (2,  'director'),
@@ -14,8 +14,12 @@ CREATE OR REPLACE MACRO get_role_mapping() AS TABLE (
         (11, 'visual_effects'),
         (12, 'costume_department'),
         (13, 'casting_department'),
-        (14, 'producer'),
-        (15, 'stunt_department'),
-        (16, 'unknown')
+        (14, 'stunt_department'),
     ) AS t(bit, value)
+);
+
+CREATE OR REPLACE MACRO infer_role(arr) AS (
+    SELECT bit_or(COALESCE(1::BIGINT << m.bit, 0::BIGINT))
+    FROM unnest(arr) AS t(value)
+    LEFT JOIN get_role_mapping() m USING (value)
 );

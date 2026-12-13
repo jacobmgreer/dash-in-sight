@@ -1,5 +1,5 @@
 CREATE OR REPLACE MACRO get_language_mapping() AS TABLE (
-    SELECT * FROM (VALUES 
+    SELECT * FROM (VALUES
         (0,  'english'),
         (1,  'germanic'),
         (2,  'francophone'),
@@ -25,4 +25,10 @@ CREATE OR REPLACE MACRO get_language_mapping() AS TABLE (
         (22, 'indigenous'),
         (23, 'caribbean_creole')
     ) AS t(bit, value)
+);
+
+CREATE OR REPLACE MACRO infer_language(arr) AS (
+    SELECT list(COALESCE(1::BIGINT << m.bit, 0::BIGINT))
+    FROM unnest(arr) AS t(value)
+    LEFT JOIN get_language_mapping() m USING (value)
 );
