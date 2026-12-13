@@ -1,5 +1,7 @@
 import streamlit as st
 
+from insight.engine import is_local_dataset
+
 # PREREQS
 # curl -LsSf https://astral.sh/uv/install.sh | sh
 # SYNC DEPENDENCIES
@@ -14,17 +16,17 @@ import streamlit as st
 st.set_page_config(
     page_title="In-SIGHTS",
     layout="wide",
-    initial_sidebar_state="collapsed"
+    initial_sidebar_state="collapsed",
 )
 
-# One dashboard per record type, each backed by its own export
-pg = st.navigation(
-    [
-        st.Page("pages_insight/content.py", title="Content", url_path="content", default=True),
-        st.Page("pages_insight/creator.py", title="Creator", url_path="creator"),
-        st.Page("pages_insight/company.py", title="Company", url_path="company"),
-    ],
-    position="top",
-)
+pages = [
+    st.Page("pages_insight/content.py", title="Content", url_path="content", default=True),
+    st.Page("pages_insight/creator.py", title="Creator", url_path="creator"),
+]
 
+# Show the Company tab only when local parquet exports are present
+if is_local_dataset("COMPANY"):
+    pages.append(st.Page("pages_insight/company.py", title="Company", url_path="company"))
+
+pg = st.navigation(pages, position="top")
 pg.run()
