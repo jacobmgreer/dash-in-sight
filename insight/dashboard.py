@@ -2,7 +2,6 @@ import pandas as pd
 import streamlit as st
 
 from insight.engine import DIMENSIONS, get_engine_state, is_local_dataset
-
 from insight.upset import render_upset_tab
 
 # dimension key -> (tab label, column label, subheader)
@@ -22,13 +21,8 @@ GRAPHS = {
     "Proposed": "discovery",
 }
 
-SHARED_DEC_FROM_KEY = "shared_dec_from"
-SHARED_DEC_TO_KEY = "shared_dec_to"
-SHARED_SOURCES_KEY = "shared_sources"
-
-
-def _shared_dim_key(dim_key: str) -> str:
-    return f"shared_{dim_key}"
+DIM_KEYS = ("langs", "origins", "roles", "genres", "content_types")
+PREFS_STATE_KEY = "_sidebar_prefs"
 
 
 # =============================================================================
@@ -67,7 +61,7 @@ def build_filter_clauses(engine: dict, filters: dict) -> str:
         selected_decs = [d for d in choices["decades"] if dec_from <= d <= dec_to]
         clauses.append(build_bitmask_clause(selected_decs, "decades", bits["decades"]))
 
-    for key in ("langs", "origins", "roles", "genres", "content_types"):
+    for key in DIM_KEYS:
         clauses.append(build_bitmask_clause(filters.get(key, []), key, bits[key]))
 
     return " ".join(clauses)
@@ -92,7 +86,7 @@ def graph_counts_sql(engine: dict, alias: str = "f") -> str:
 # DATA ANALYSIS & QUERY PIPELINES
 # =============================================================================
 
-@st.cache_data
+@st.cache_data(max_entries=32)
 def query_overview(_engine, entity: str, filter_clause: str) -> pd.DataFrame:
     return _engine["con"].execute(
         f"""
@@ -103,7 +97,7 @@ def query_overview(_engine, entity: str, filter_clause: str) -> pd.DataFrame:
     ).df()
 
 
-@st.cache_data
+@st.cache_data(max_entries=32)
 def query_dimension(_engine, entity: str, dim_key: str, filter_clause: str) -> pd.DataFrame:
     dim_table = DIMENSIONS[dim_key][0]
     return _engine["con"].execute(
@@ -120,7 +114,7 @@ def query_dimension(_engine, entity: str, dim_key: str, filter_clause: str) -> p
     ).df()
 
 
-@st.cache_data
+@st.cache_data(max_entries=32)
 def query_by_source(_engine, entity: str, filter_clause: str) -> pd.DataFrame:
     return _engine["con"].execute(
         f"""
@@ -181,78 +175,82 @@ def render_overview_cards(df_ov: pd.DataFrame):
 # SIDEBAR CONTROLS & FILTER WIDGETS
 # =============================================================================
 
-def _prune_selectbox_state(state_key: str, valid_options: list):
-    """Resets a shared selectbox value to None if it is not valid for the active entity."""
-    if state_key in st.session_state and st.session_state[state_key] not in valid_options:
-        st.session_state[state_key] = None
+def _get_prefs(valid_source_ids: list[int]) -> dict:
+    """Returns canonical filter preferences stored outside widget keys."""
+    if PREFS_STATE_KEY not in st.session_state:
+        st.session_state[PREFS_STATE_KEY] = {
+            "decade_from": None,
+            "decade_to": None,
+            "sources": list(valid_source_ids),
+            "sources_initialized": True,
+            **{k: [] for k in DIM_KEYS},
+        }
+    prefs = st.session_state[PREFS_STATE_KEY]
+    if not prefs.get("sources_initialized"):
+        prefs["sources"] = list(valid_source_ids)
+        prefs["sources_initialized"] = True
+    for k in DIM_KEYS:
+        prefs.setdefault(k, [])
+    prefs.setdefault("decade_from", None)
+    prefs.setdefault("decade_to", None)
+    return prefs
 
 
-def _prune_multiselect_state(state_key: str, valid_options: list):
-    """Drops any selected items not present in the active entity's options."""
-    if state_key in st.session_state:
-        valid_set = set(valid_options)
-        st.session_state[state_key] = [v for v in st.session_state[state_key] if v in valid_set]
-
-
-def _sync_sources_state(valid_source_ids: list[int]):
-    """
-    Preserves selected source IDs across entity switches while initializing to all
-    sources on first load. If a user had narrowed to sources that do not exist in the
-    new entity, reset to all valid sources for that entity rather than leaving an
-    accidental empty selection.
-    """
-    valid_set = set(valid_source_ids)
-    if SHARED_SOURCES_KEY not in st.session_state:
-        st.session_state[SHARED_SOURCES_KEY] = list(valid_source_ids)
-        return
-
-    current = st.session_state[SHARED_SOURCES_KEY]
-    filtered = [s for s in current if s in valid_set]
-    if current and not filtered and valid_source_ids:
-        st.session_state[SHARED_SOURCES_KEY] = list(valid_source_ids)
-    else:
-        st.session_state[SHARED_SOURCES_KEY] = filtered
+def _seed_widget_value(widget_key: str, value):
+    """Initializes a page-scoped widget state value only when not yet present."""
+    if widget_key not in st.session_state:
+        st.session_state[widget_key] = value
 
 
 def render_sidebar(engine: dict) -> dict:
+    entity = engine["entity"]
     choices = engine["choices"]
+    sources = choices["sources"]
+    valid_source_ids = [int(v) for v in sources.values()]
+
+    prefs = _get_prefs(valid_source_ids)
 
     st.sidebar.title("Cross-Filters")
 
-    if st.sidebar.button("Reset Filters", key="shared_reset_filters"):
-        for k in [
-            SHARED_DEC_FROM_KEY,
-            SHARED_DEC_TO_KEY,
-            SHARED_SOURCES_KEY,
-            *(_shared_dim_key(d) for d in ("langs", "origins", "roles", "genres", "content_types")),
-        ]:
-            st.session_state.pop(k, None)
+    if st.sidebar.button("Reset Filters", key=f"_w_{entity}_reset"):
+        st.session_state[PREFS_STATE_KEY] = {
+            "decade_from": None,
+            "decade_to": None,
+            "sources": list(valid_source_ids),
+            "sources_initialized": True,
+            **{k: [] for k in DIM_KEYS},
+        }
+        for k in list(st.session_state.keys()):
+            if k.startswith("_w_"):
+                st.session_state.pop(k, None)
         st.rerun()
 
     filters = {}
 
+    # Decades
     if choices["decades"]:
         decade_options = [None] + choices["decades"]
-        _prune_selectbox_state(SHARED_DEC_FROM_KEY, decade_options)
-        _prune_selectbox_state(SHARED_DEC_TO_KEY, decade_options)
+        from_key = f"_w_{entity}_dec_from"
+        to_key = f"_w_{entity}_dec_to"
+
+        saved_from = prefs["decade_from"] if prefs["decade_from"] in decade_options else None
+        saved_to = prefs["decade_to"] if prefs["decade_to"] in decade_options else None
+        _seed_widget_value(from_key, saved_from)
+        _seed_widget_value(to_key, saved_to)
 
         fmt = lambda x: "All" if x is None else f"{x}s"
-        filters["decade_from"] = st.sidebar.selectbox(
-            "From Decade",
-            decade_options,
-            format_func=fmt,
-            key=SHARED_DEC_FROM_KEY,
-        )
-        filters["decade_to"] = st.sidebar.selectbox(
-            "To Decade",
-            decade_options,
-            format_func=fmt,
-            key=SHARED_DEC_TO_KEY,
-        )
+        dec_from = st.sidebar.selectbox("From Decade", decade_options, format_func=fmt, key=from_key)
+        dec_to = st.sidebar.selectbox("To Decade", decade_options, format_func=fmt, key=to_key)
+
+        prefs["decade_from"] = dec_from
+        prefs["decade_to"] = dec_to
+        filters["decade_from"] = dec_from
+        filters["decade_to"] = dec_to
     else:
         filters["decade_from"] = None
         filters["decade_to"] = None
 
+    # Dimension multiselects (keep saved prefs intact even if absent on current entity)
     for dim_key, label in [
         ("langs", "Language(s)"),
         ("origins", "Origin(s)"),
@@ -260,30 +258,40 @@ def render_sidebar(engine: dict) -> dict:
         ("genres", "Genre(s)"),
         ("content_types", "Content Type(s)"),
     ]:
-        state_key = _shared_dim_key(dim_key)
         if choices[dim_key]:
-            _prune_multiselect_state(state_key, choices[dim_key])
-            filters[dim_key] = st.sidebar.multiselect(
-                label,
-                choices[dim_key],
-                key=state_key,
-            )
+            w_key = f"_w_{entity}_{dim_key}"
+            valid_set = set(choices[dim_key])
+            seeded_val = [v for v in prefs.get(dim_key, []) if v in valid_set]
+            _seed_widget_value(w_key, seeded_val)
+
+            selected = st.sidebar.multiselect(label, choices[dim_key], key=w_key)
+            # Update persisted preference while retaining any selections from other entities
+            other_entity_vals = [v for v in prefs.get(dim_key, []) if v not in valid_set]
+            prefs[dim_key] = [*other_entity_vals, *selected]
+            filters[dim_key] = selected
         else:
-            st.session_state.pop(state_key, None)
             filters[dim_key] = []
 
-    sources = choices["sources"]
-    valid_source_ids = [int(v) for v in sources.values()]
-    _sync_sources_state(valid_source_ids)
+    # Sources multiselect
+    src_key = f"_w_{entity}_sources"
+    valid_src_set = set(valid_source_ids)
+    current_saved_srcs = prefs.get("sources", list(valid_source_ids))
+    seeded_srcs = [s for s in current_saved_srcs if s in valid_src_set]
+    if current_saved_srcs and not seeded_srcs and valid_source_ids:
+        seeded_srcs = list(valid_source_ids)
+    _seed_widget_value(src_key, seeded_srcs)
 
     names = {int(v): k for k, v in sources.items()}
-    filters["sources"] = st.sidebar.multiselect(
+    selected_srcs = st.sidebar.multiselect(
         "Select Sources",
         options=valid_source_ids,
         placeholder="SELECT SOURCES",
         format_func=lambda src_id: names[int(src_id)],
-        key=SHARED_SOURCES_KEY,
+        key=src_key,
     )
+    other_entity_srcs = [s for s in current_saved_srcs if s not in valid_src_set]
+    prefs["sources"] = [*other_entity_srcs, *selected_srcs]
+    filters["sources"] = selected_srcs
 
     return filters
 

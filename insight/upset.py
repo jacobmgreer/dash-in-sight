@@ -11,9 +11,18 @@ import streamlit as st
 # =============================================================================
 
 UNLINKED = "(no Graph C component)"
+UPSET_PREFS_KEY = "_upset_prefs"
+
+DEFAULT_UPSET_PREFS = {
+    "mode": "Prefix",
+    "sort_by": "Size",
+    "top_n": 25,
+    "min_size": 1,
+    "include_unlinked": False,
+}
 
 
-@st.cache_data
+@st.cache_data(max_entries=16)
 def query_intersections(_con, entity: str, filter_clause: str) -> pd.DataFrame:
 
     # entity keys the cache; filter_clause is built from validated widget state
@@ -189,6 +198,20 @@ def upset_chart(frames: dict, own_title: str) -> alt.VConcatChart:
     )
 
 
+def _get_upset_prefs() -> dict:
+    if UPSET_PREFS_KEY not in st.session_state:
+        st.session_state[UPSET_PREFS_KEY] = dict(DEFAULT_UPSET_PREFS)
+    prefs = st.session_state[UPSET_PREFS_KEY]
+    for k, default_val in DEFAULT_UPSET_PREFS.items():
+        prefs.setdefault(k, default_val)
+    return prefs
+
+
+def _seed_widget_value(widget_key: str, value):
+    if widget_key not in st.session_state:
+        st.session_state[widget_key] = value
+
+
 def render_upset_tab(engine: dict, filter_clause: str):
 
     st.subheader("Connected Prefix Intersections (Graph C)")
@@ -198,13 +221,33 @@ def render_upset_tab(engine: dict, filter_clause: str):
         "record's own prefix."
     )
 
-    c1, c2, c3, c4, c5 = st.columns([1.2, 1, 1, 1, 1.4])
+    prefs = _get_upset_prefs()
     key = engine["entity"]
-    mode = c1.segmented_control("Sets", ["Prefix", "Source"], default="Prefix", key=f"{key}_upset_mode") or "Prefix"
-    sort_by = c2.selectbox("Sort", ["Size", "Degree"], key=f"{key}_upset_sort")
-    top_n = c3.number_input("Top N", min_value=1, max_value=200, value=25, key=f"{key}_upset_top")
-    min_size = c4.number_input("Min size", min_value=1, value=1, key=f"{key}_upset_min")
-    include_unlinked = c5.toggle("Show unlinked records", value=False, key=f"{key}_upset_unlinked")
+
+    mode_key = f"_w_{key}_upset_mode"
+    sort_key = f"_w_{key}_upset_sort"
+    top_key = f"_w_{key}_upset_top"
+    min_key = f"_w_{key}_upset_min"
+    unlinked_key = f"_w_{key}_upset_unlinked"
+
+    _seed_widget_value(mode_key, prefs["mode"] if prefs["mode"] in ("Prefix", "Source") else "Prefix")
+    _seed_widget_value(sort_key, prefs["sort_by"] if prefs["sort_by"] in ("Size", "Degree") else "Size")
+    _seed_widget_value(top_key, max(1, min(200, int(prefs["top_n"]))))
+    _seed_widget_value(min_key, max(1, int(prefs["min_size"])))
+    _seed_widget_value(unlinked_key, bool(prefs["include_unlinked"]))
+
+    c1, c2, c3, c4, c5 = st.columns([1.2, 1, 1, 1, 1.4])
+    mode = c1.segmented_control("Sets", ["Prefix", "Source"], key=mode_key) or "Prefix"
+    sort_by = c2.selectbox("Sort", ["Size", "Degree"], key=sort_key)
+    top_n = c3.number_input("Top N", min_value=1, max_value=200, key=top_key)
+    min_size = c4.number_input("Min size", min_value=1, key=min_key)
+    include_unlinked = c5.toggle("Show unlinked records", key=unlinked_key)
+
+    prefs["mode"] = mode
+    prefs["sort_by"] = sort_by
+    prefs["top_n"] = int(top_n)
+    prefs["min_size"] = int(min_size)
+    prefs["include_unlinked"] = bool(include_unlinked)
 
     raw = query_intersections(engine["con"], key, filter_clause)
 
