@@ -1,8 +1,8 @@
 import pandas as pd
 import streamlit as st
 
-from insight.engine import DIMENSIONS, get_engine_state, is_local_dataset
-from insight.upset import render_upset_tab
+from scripts.engine import DIMENSIONS, get_engine_state, is_local_dataset
+from scripts.upset import render_upset_tab
 
 # dimension key -> (tab label, column label, subheader)
 TAB_LABELS = {

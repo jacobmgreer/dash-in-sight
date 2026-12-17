@@ -1,6 +1,6 @@
 import streamlit as st
 
-from insight.engine import is_local_dataset
+from scripts.engine import is_local_dataset
 
 # PREREQS
 # curl -LsSf https://astral.sh/uv/install.sh | sh
@@ -20,13 +20,13 @@ st.set_page_config(
 )
 
 pages = [
-    st.Page("pages_insight/content.py", title="Content", url_path="content", default=True),
-    st.Page("pages_insight/creator.py", title="Creator", url_path="creator"),
+    st.Page("pages/content.py", title="Content", url_path="content", default=True),
+    st.Page("pages/creator.py", title="Creator", url_path="creator"),
 ]
 
 # Show the Company tab only when local parquet exports are present
 if is_local_dataset("COMPANY"):
-    pages.append(st.Page("pages_insight/company.py", title="Company", url_path="company"))
+    pages.append(st.Page("pages/company.py", title="Company", url_path="company"))
 
 pg = st.navigation(pages, position="top")
 pg.run()
