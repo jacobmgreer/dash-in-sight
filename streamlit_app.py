@@ -20,13 +20,13 @@ st.set_page_config(
 )
 
 pages = [
-    st.Page("pages/content.py", title="Content", url_path="content", default=True),
-    st.Page("pages/creator.py", title="Creator", url_path="creator"),
+    st.Page("pages/content.py", title="CONTENT", url_path="content", default=True),
+    st.Page("pages/creator.py", title="CREATOR", url_path="creator"),
 ]
 
 # Show the Company tab only when local parquet exports are present
 if is_local_dataset("COMPANY"):
-    pages.append(st.Page("pages/company.py", title="Company", url_path="company"))
+    pages.append(st.Page("pages/company.py", title="COMPANY", url_path="company"))
 
 pg = st.navigation(pages, position="top")
 pg.run()
