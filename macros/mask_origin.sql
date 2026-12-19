@@ -1,35 +1,45 @@
+CREATE OR REPLACE MACRO get_origin_map() AS (
+    map {
+        'english':             0,
+        'germanic':            1,
+        'francophone':         2,
+        'hispanophone':        3,
+        'subcontinental':      4,
+        'japanese':            5,
+        'nordic':              6,
+        'sinophone':           7,
+        'italophone':          8,
+        'slavic_w':            9,
+        'lusophone':          10,
+        'slavic_e':           11,
+        'korean':             12,
+        'arabic':             13,
+        'se_asia':            14,
+        'turkic':             15,
+        'hellenic':           16,
+        'iranic':             17,
+        'hebrew':             18,
+        'ugric':              19,
+        'baltic':             20,
+        'latin_europe_e':     21,
+        'caucasian':          22,
+        'mongolic':           23,
+        'afroasiatic':        24
+    }
+);
+
 CREATE OR REPLACE MACRO get_origin_mapping() AS TABLE (
-    SELECT * FROM (VALUES
-        (0,  'english'),
-        (1,  'germanic'),
-        (2,  'francophone'),
-        (3,  'hispanophone'),
-        (4,  'subcontinental'),
-        (5,  'japanese'),
-        (6,  'nordic'),
-        (7,  'sinophone'),
-        (8,  'italophone'),
-        (9,  'slavic_w'),
-        (10, 'lusophone'),
-        (11, 'slavic_e'),
-        (12, 'korean'),
-        (13, 'arabic'),
-        (14, 'se_asia'),
-        (15, 'turkic'),
-        (16, 'hellenic'),
-        (17, 'iranic'),
-        (18, 'hebrew'),
-        (19, 'ugric'),
-        (20, 'baltic'),
-        (21, 'latin_europe_e'),
-        (22, 'caucasian'),
-        (23, 'mongolic'),
-        (24, 'afroasiatic')
-    ) AS t(bit, value)
+    SELECT
+        entry.value::INTEGER AS bit,
+        entry.key::VARCHAR   AS value
+    FROM (
+        SELECT UNNEST(map_entries(get_origin_map())) AS entry
+    )
+    ORDER BY bit
 );
 
 CREATE OR REPLACE MACRO infer_origin(arr) AS (
-    SELECT list(COALESCE(1::BIGINT << m.bit, 0::BIGINT))
-    FROM unnest(arr) AS t(value)
-    LEFT JOIN get_origin_mapping() m USING (value)
+    CASE WHEN len(arr) = 0 THEN NULL ELSE
+        list_transform(arr, lambda v: COALESCE(1::BIGINT << get_origin_map()[v], 0::BIGINT))
+    END
 );
